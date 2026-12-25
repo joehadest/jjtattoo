@@ -1,0 +1,11 @@
+.env
+.env.*
+.audit/
+.codex/
+.serena/
+test-results/
+playwright-report/
+tests/
+node_modules/
+dist/
+videos/

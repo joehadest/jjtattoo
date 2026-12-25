@@ -1,0 +1,259 @@
+{
+  "arcanjo-hd": {
+    "width": 1086,
+    "height": 1448,
+    "variants": []
+  },
+  "arcanjo": {
+    "width": 537,
+    "height": 1075,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "asas-hd": {
+    "width": 1600,
+    "height": 1346,
+    "variants": []
+  },
+  "asas": {
+    "width": 900,
+    "height": 705,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "dueto-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "dueto": {
+    "width": 900,
+    "height": 892,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "fe-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "fe": {
+    "width": 537,
+    "height": 1203,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "hannya-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "hannya": {
+    "width": 624,
+    "height": 1104,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "heisenberg-hd": {
+    "width": 840,
+    "height": 840,
+    "variants": []
+  },
+  "heisenberg": {
+    "width": 614,
+    "height": 801,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "jeiel-retrato": {
+    "width": 900,
+    "height": 1125,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "jhonatas-retrato": {
+    "width": 900,
+    "height": 1125,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "manto-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "manto": {
+    "width": 566,
+    "height": 1038,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "metamorfose-hd": {
+    "width": 1536,
+    "height": 2048,
+    "variants": []
+  },
+  "metamorfose": {
+    "width": 900,
+    "height": 1785,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "ritual": {
+    "width": 1120,
+    "height": 721,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "sigilo-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "sigilo": {
+    "width": 552,
+    "height": 911,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "soberano-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "soberano": {
+    "width": 672,
+    "height": 1024,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "sombra-hd": {
+    "width": 1200,
+    "height": 1600,
+    "variants": []
+  },
+  "sombra": {
+    "width": 664,
+    "height": 1118,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      }
+    ]
+  },
+  "teia-hd": {
+    "width": 1316,
+    "height": 1600,
+    "variants": []
+  },
+  "teia": {
+    "width": 756,
+    "height": 1204,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  },
+  "vigilia-hd": {
+    "width": 1500,
+    "height": 1500,
+    "variants": []
+  },
+  "vigilia": {
+    "width": 735,
+    "height": 1233,
+    "variants": [
+      {
+        "label": "sm",
+        "size": 384
+      },
+      {
+        "label": "md",
+        "size": 610
+      }
+    ]
+  }
+}

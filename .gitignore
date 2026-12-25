@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.audit/
+test-results/
+playwright-report/
+art/blender/*-scene.blend
+*.blend1
+*.tsbuildinfo
+*.local
+.env
+.env.*
+!.env.example
+.vercel/
+.codex/
+.serena/
+.DS_Store
+videos/
+
+# Ficam só neste computador: fotos originais (o site usa as versões de public/assets) e notas internas
+public/tatuadores/
+public/tatuagens jeiel/
+public/tatuagens jhonatas/
+docs/qa-pre-publicacao.md
