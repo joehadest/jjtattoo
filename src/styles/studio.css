@@ -177,6 +177,38 @@
 .invitation h2 { font-size: clamp(95px,13.1vw,255px); line-height: .88; }
 .invitation h2 em { display: block; }
 .invitation .star { color: var(--accent-cinnabar); }
+.partner-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 28px);
+  padding-block: clamp(32px, 3.6vw, 52px);
+  border-top: var(--line);
+}
+.partner-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px 24px;
+  padding: clamp(20px, 2.2vw, 30px);
+  background: var(--bg-surface);
+  border: var(--line);
+}
+.partner-head h3 { font-size: clamp(36px, 3.3vw, 52px); margin-top: 6px; }
+.partner-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.partner-ext {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted-dark);
+  transition: color .3s;
+}
+.partner-ext:hover { color: var(--text-on-dark); }
 .credits { border-top: var(--line); padding-block: 42px; display: grid; align-items: center; grid-template-columns: 1fr auto 1fr; }
 .signatures { font-size: 25px; font-family: var(--display); }
 .signatures span { color: var(--accent-cinnabar); font-style: italic; }
@@ -207,6 +239,7 @@
   .invitation { gap: 34px; }
   .invitation .star { width: 28px; }
   .invitation h2 { font-size: 18.6vw; }
+  .partner-strip { grid-template-columns: 1fr; }
   .credits { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 36px; padding-block: 32px; }
   .signatures { font-size: 22px; gap: 8px; }
   .footer-links { width: 100%; justify-content: space-between; flex-wrap: wrap; font-size: 12px; gap: 12px; }

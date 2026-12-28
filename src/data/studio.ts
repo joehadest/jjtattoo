@@ -48,8 +48,9 @@ export type StudioLocation = {
   studio3DPhotos: Array<{ src: string; alt: string; type: 'panorama' | 'photo' }>
 }
 
-// Contatos gerais verificados no Google Maps. Cada tatuador pode editar seu próprio número no Painel.
-export const contact: Contact = { whatsapp: '5584999540402', instagram: 'jeieltattoo' }
+// Contatos gerais ficam nulos para evitar que um tatuador absorva os redirecionamentos do outro.
+// Cada tatuador gerencia seu próprio WhatsApp e Instagram individualmente abaixo e no Painel.
+export const contact: Contact = { whatsapp: null, instagram: null }
 
 export const features = {
   enableLocationAnd3DTour: false,

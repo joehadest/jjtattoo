@@ -356,9 +356,65 @@ test('Painel abre por link direto e acompanha o histórico do navegador', async 
   await expect(page.locator('.masthead')).toBeVisible()
 })
 
-test('Reserva, passe e painel com Supabase simulado', async ({page}) => {
-  await simulateStudio(page)
+test('Canais individuais e roteamento justo entre Jhonatas e Jeiel', async ({page}) => {
+  const mockArtists = [
+    { id: 'jhonatas', name: 'Jhonatas', whatsapp: '5584111111111', instagram: 'jhonatastattoo', has_whatsapp: true, free_slots: 12 },
+    { id: 'jeiel', name: 'Jeiel', whatsapp: '5584222222222', instagram: 'jeieltattoo', has_whatsapp: true, free_slots: 4 },
+  ]
+  const mockStudio = { studio_name: 'JJ TATTOO Estúdio', address: 'Rua Teste', maps_url: 'https://example.invalid/', google_rating: 4.9, google_reviews_count: 13 }
+
+  await page.route('**/rest/v1/rpc/get_public_channels', route =>
+    route.fulfill({ json: { studio: mockStudio, artists: mockArtists } })
+  )
+  await page.route('**/rest/v1/rpc/get_public_availability', route =>
+    route.fulfill({
+      json: {
+        today: '2030-06-10',
+        studio: mockStudio,
+        artists: mockArtists,
+        days: [{ date: '2030-06-10', jhonatas: [10, 11], jeiel: [14], any: [10, 11, 14] }],
+      },
+    })
+  )
+
+  await page.goto('/#artistas')
+  // Links diretos na seção Artistas refletem ao vivo os dados cadastrados no Painel
+  await expect(page.locator('#jhonatas').getByRole('link', { name: 'WhatsApp de Jhonatas' })).toHaveAttribute('href', 'https://wa.me/5584111111111')
+  await expect(page.locator('#jhonatas').getByRole('link', { name: 'Instagram' })).toHaveAttribute('href', /jhonatastattoo/)
+  await expect(page.locator('#jeiel').getByRole('link', { name: 'WhatsApp de Jeiel' })).toHaveAttribute('href', 'https://wa.me/5584222222222')
+  await expect(page.locator('#jeiel').getByRole('link', { name: 'Instagram' })).toHaveAttribute('href', /jeieltattoo/)
+
+  await page.locator('#jhonatas').getByRole('button', { name: 'Agendar com Jhonatas' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('radio', { name: 'Jhonatas' })).toBeChecked()
+  await expect(dialog.getByText('Continuar no WhatsApp')).toHaveAttribute('href', /^https:\/\/wa\.me\/5584111111111\?/)
+  await expect(dialog.getByRole('link', { name: 'Instagram' })).toHaveAttribute('href', /jhonatastattoo/)
+
+  await dialog.getByRole('radio', { name: 'Jeiel' }).click({ force: true })
+  await expect(dialog.getByText('Continuar no WhatsApp')).toHaveAttribute('href', /^https:\/\/wa\.me\/5584222222222\?/)
+  await expect(dialog.getByRole('link', { name: 'Instagram' })).toHaveAttribute('href', /jeieltattoo/)
+
+  // Sem preferência direciona automaticamente para quem tem mais vagas livres (Jhonatas: 12 > Jeiel: 4)
+  await dialog.getByRole('radio', { name: 'Sem preferência' }).click({ force: true })
+  await expect(dialog.getByText('Continuar no WhatsApp')).toHaveAttribute('href', /^https:\/\/wa\.me\/5584111111111\?/)
+  await expect(dialog.getByRole('link', { name: 'Instagram' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+
+  // Rodapé reflete os canais individuais vindos do Painel para ambos os residentes
+  const cards = page.locator('footer .partner-card')
+  await expect(cards.nth(0).getByRole('link', { name: 'WhatsApp' })).toHaveAttribute('href', 'https://wa.me/5584111111111')
+  await expect(cards.nth(1).getByRole('link', { name: 'WhatsApp' })).toHaveAttribute('href', 'https://wa.me/5584222222222')
+  await page.locator('footer .partner-strip').getByRole('button', { name: 'Agendar com Jeiel' }).click()
+  await expect(dialog.getByRole('radio', { name: 'Jeiel' })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+})
+
+test('Reserva, passe, notificação push e painel com Supabase simulado', async ({page}) => {
+  const { pushCalls } = await simulateStudio(page)
   await bookingJourney(page, 'teste@example.invalid', 'simulado', true)
+  expect(pushCalls).toEqual(
+    expect.arrayContaining([expect.objectContaining({ mode: 'booking', access_token: 'qa-pass' })])
+  )
   await page.goto('/?sessao=qa-pass')
   await expect(page.getByRole('dialog')).toContainText('Link inválido')
   await page.keyboard.press('Escape')
@@ -436,6 +492,11 @@ async function bookingJourney(page: Page, email: string, password: string, simul
     await dialog.getByText('Salvar na Agenda (.ics)').click()
     expect((await download).suggestedFilename()).toBe(code+'.ics')
     await page.goto('/painel')
+    await page.locator('.push-pill').click()
+    await expect(page.locator('#alertas-celular')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ativar alertas neste celular' })).toBeVisible()
+    await noOverflow(page)
+    await page.getByRole('button', { name: /01 · Pedidos/ }).click()
     await card.getByRole('button',{name:'Manipular'}).click()
   }
 

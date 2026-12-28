@@ -170,6 +170,34 @@ export function playWatchDetent(step = 0) {
   osc.stop(now + 0.045)
 }
 
+/** Sino suave de dois tons para avisar de novo agendamento ao vivo no Painel. */
+export function playBookingBell() {
+  if (typeof window === 'undefined') return
+  const Ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctor) return
+  try {
+    const ctx = nodes?.ctx ?? new Ctor()
+    if (ctx.state === 'suspended') void ctx.resume()
+    const now = ctx.currentTime
+    const notes = [659.25, 987.77]
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, now + idx * 0.13)
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.13)
+      gain.gain.linearRampToValueAtTime(0.08, now + idx * 0.13 + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.13 + 0.42)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now + idx * 0.13)
+      osc.stop(now + idx * 0.13 + 0.45)
+    })
+  } catch {
+    // Ignora bloqueio de autoplay se ainda não houve gesto
+  }
+}
+
 /** Toque seco em papel algodão ao abrir uma obra. */
 export function playPaperTouch() {
   if (!enabled) return

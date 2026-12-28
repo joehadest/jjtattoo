@@ -5,6 +5,7 @@ import type { ArtistId } from '../data/studio'
 import { channels, messageFor } from '../lib/contact'
 import type { Project } from '../lib/contact'
 import { playWatchDetent } from '../lib/sound'
+import { triggerBookingPush } from '../lib/push'
 import {
   buildWhatsAppLink,
   fetchPublicAvailability,
@@ -50,10 +51,12 @@ export function Booking({
   project,
   close,
   openPass,
+  liveArtists,
 }: {
   project: Project
   close: () => void
   openPass?: (token: string) => void
+  liveArtists?: PublicAvailability['artists']
 }) {
   const { artwork } = project
   const [artist, setArtist] = useState<ArtistId | undefined>(project.artist)
@@ -73,6 +76,7 @@ export function Booking({
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<CreatedBookingResponse | null>(null)
   const [copied, setCopied] = useState<'copied' | 'manual' | null>(null)
+  const [tieBreak] = useState<0 | 1>(() => (Math.random() < 0.5 ? 0 : 1))
 
   useEffect(() => {
     let alive = true
@@ -120,7 +124,7 @@ export function Booking({
     return day[artist ?? 'any']
   }, [openDays, selectedDate, artist])
 
-  const { whatsapp, instagram } = channels(artist)
+  const { whatsapp, instagram, routedArtistId } = channels(artist, availability?.artists ?? liveArtists, tieBreak)
   const message = messageFor(
     { artist, artwork },
     idea,
@@ -194,6 +198,7 @@ export function Booking({
       }
 
       const result = data as CreatedBookingResponse
+      void triggerBookingPush(result.access_token)
       playWatchDetent(2)
       setCreated(result)
     } catch (err) {
@@ -243,8 +248,10 @@ export function Booking({
         </a>
 
         <p className="help">
-          Toque acima para iniciar a conversa com {created.assigned_artist_name} e combinar o orçamento e o sinal.
-          Assim que ele confirmar, seu Passe VIP libera todas as orientações da sessão.
+          {created.artist_whatsapp
+            ? `Toque acima para iniciar a conversa direta com ${created.assigned_artist_name} e combinar o orçamento e o sinal.`
+            : `Toque acima e selecione o contato de ${created.assigned_artist_name} no WhatsApp para enviar os detalhes da pré-reserva.`}
+          {' '}Assim que ele confirmar, seu Passe VIP libera todas as orientações da sessão.
         </p>
 
         <div className="alternative">
@@ -452,7 +459,11 @@ export function Booking({
         </button>
 
         <p className="help">
-          Depois da pré-reserva, você pode enviar os detalhes ao tatuador pelo WhatsApp.
+          {artist
+            ? `Pré-reserva direta na agenda de ${residents.find(r => r.id === artist)?.name}.`
+            : routedArtistId
+              ? 'Na pré-reserva ou no WhatsApp direto, o sistema direciona automaticamente para quem tem mais vagas (ou sorteio equilibrado).'
+              : 'Depois da pré-reserva, você envia os detalhes diretamente ao tatuador atribuído pelo WhatsApp.'}
         </p>
 
         <div className="alternative">

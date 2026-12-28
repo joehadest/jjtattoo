@@ -3,10 +3,20 @@ import type { Page } from '@playwright/test'
 // Um estúdio em memória por teste. Nenhum pedido, login ou arquivo sai do navegador.
 export async function simulateStudio(page: Page) {
   const date = '2030-06-10'
-  const artist = { id:'jhonatas', name:'Jhonatas', whatsapp:'5584000000000', working_hours:{} }
+  const artist = {
+    id: 'jhonatas',
+    name: 'Jhonatas',
+    whatsapp: '5584000000000',
+    instagram: 'jhonatastattoo',
+    pix_key: 'pix@example.invalid',
+    active: true,
+    working_hours: {},
+  }
   const studio = { studio_name:'Estúdio QA', address:'Rua de teste', maps_url:'https://example.invalid/' }
   const user = { id:'qa', email:'teste@example.invalid' }
   let booking: Record<string, unknown> | null = null
+  let pushSubs: Record<string, unknown>[] = []
+  const pushCalls: Record<string, unknown>[] = []
   await page.routeWebSocket('**/*', () => {})
   await page.route('**/*', async route => {
     const req = route.request()
@@ -14,6 +24,8 @@ export async function simulateStudio(page: Page) {
     if (url.origin === 'http://127.0.0.1:4173') return route.continue()
     const send = (json: unknown) => route.fulfill({json})
     switch (url.pathname) {
+      case '/rest/v1/rpc/get_public_channels':
+        return send({artists:[artist], studio})
       case '/rest/v1/rpc/get_public_availability':
         return send({today:date, artists:[artist], studio,
           days:[{date, any:[10], jeiel:[], jhonatas:[10]}]})
@@ -41,6 +53,30 @@ export async function simulateStudio(page: Page) {
       case '/rest/v1/artists': return send([artist])
       case '/rest/v1/studio_settings': return send(studio)
       case '/rest/v1/schedule_blocks': return send([])
+      case '/rest/v1/push_subscriptions': {
+        if (req.method() === 'GET') return send(pushSubs)
+        if (req.method() === 'POST') {
+          const body = req.postDataJSON()
+          pushSubs = [{ id:'sub-qa', created_at:new Date().toISOString(), ...body }]
+          return route.fulfill({status:201, json:pushSubs})
+        }
+        if (req.method() === 'PATCH') {
+          const patch = req.postDataJSON()
+          pushSubs = pushSubs.map(s => ({ ...s, ...patch }))
+          return route.fulfill({status:204})
+        }
+        if (req.method() === 'DELETE') {
+          pushSubs = []
+          return route.fulfill({status:204})
+        }
+        return route.abort()
+      }
+      case '/functions/v1/notify-artist': {
+        const body = req.postDataJSON() ?? {}
+        pushCalls.push(body)
+        if (body.mode === 'public_key') return send({ vapid_public_key: 'BQaFakeVapidPublicKeyForTesting0123456789' })
+        return send({ sent: 1, failed: 0 })
+      }
       case '/rest/v1/appointments':
         if (req.method() === 'GET') return send(booking ? [booking] : [])
         if (url.searchParams.get('id') !== 'eq.qa') return route.abort()
@@ -51,4 +87,5 @@ export async function simulateStudio(page: Page) {
       default: throw new Error('Requisição inesperada no teste: ' + url.pathname)
     }
   })
+  return { pushCalls }
 }

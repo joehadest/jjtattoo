@@ -31,6 +31,8 @@ export default defineConfig({
       async writeBundle({ dir }) {
         await cp('public/assets', resolve(dir ?? 'dist', 'assets'), { recursive: true })
         await cp('public/robots.txt', resolve(dir ?? 'dist', 'robots.txt'))
+        await cp('public/manifest.webmanifest', resolve(dir ?? 'dist', 'manifest.webmanifest'))
+        await cp('public/sw.js', resolve(dir ?? 'dist', 'sw.js'))
       },
     },
   ],

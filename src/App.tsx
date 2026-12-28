@@ -9,9 +9,11 @@ import { Space } from './components/Space'
 import { Closing } from './components/Closing'
 import { Lightbox } from './components/Lightbox'
 import { Booking } from './components/Booking'
-import type { Artwork, ArtistFilter } from './data/studio'
+import type { Artwork, ArtistFilter, ArtistId } from './data/studio'
 import { useMotion } from './hooks/useMotion'
 import type { Project } from './lib/contact'
+import { fetchPublicChannels } from './lib/supabase'
+import type { PublicChannels } from './lib/supabase'
 
 const ArtistPanel = lazy(() => import('./components/ArtistPanel'))
 const SessionPass = lazy(() => import('./components/SessionPass'))
@@ -25,7 +27,17 @@ export function App() {
   const [filter, choose] = useState<ArtistFilter>('todos')
   const [dialog, show] = useState<Overlay | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [liveChannels, setLiveChannels] = useState<PublicChannels | null>(null)
   useMotion(!panelOpen)
+
+  useEffect(() => {
+    if (panelOpen) return
+    let alive = true
+    void fetchPublicChannels().then(data => {
+      if (alive && data) setLiveChannels(data)
+    })
+    return () => { alive = false }
+  }, [panelOpen])
 
   useEffect(() => {
     const syncRoute = () => {
@@ -59,12 +71,14 @@ export function App() {
   const closePanel = () => {
     const url = new URL(window.location.href)
     url.searchParams.delete('painel')
+    url.searchParams.delete('pedido')
     window.history.pushState(null, '', (url.pathname === '/painel' ? '/' : url.pathname) + url.search)
     setPanelOpen(false)
   }
 
   const inspect = (current: Artwork) => show({ type: 'work', current })
   const book = () => show({ type: 'project', project: {} })
+  const bookArtist = (artist: ArtistId) => show({ type: 'project', project: { artist } })
   const openPass = (token: string) => show({ type: 'pass', token })
   const request = (artwork: Artwork) => show({
     type: 'project',
@@ -86,15 +100,17 @@ export function App() {
       <main>
         <Hero/>
         <Manifesto/>
-        <Artists choose={choose}/>
+        <Artists choose={choose} bookArtist={bookArtist} liveArtists={liveChannels?.artists}/>
         <Gallery filter={filter} choose={choose} inspect={inspect}/>
         <Process/>
-        <Space book={book}/>
+        <Space book={book} liveStudio={liveChannels?.studio}/>
       </main>
-      <Closing book={book} openPanel={openPanel}/>
+      <Closing book={book} bookArtist={bookArtist} openPanel={openPanel} liveArtists={liveChannels?.artists}/>
       {dialog?.type === 'work' &&
         <Lightbox works={worksFor(filter)} current={dialog.current} inspect={inspect} close={close} request={request}/>}
-      {dialog?.type === 'project' && <Booking project={dialog.project} close={close} openPass={openPass}/>}
+      {dialog?.type === 'project' && (
+        <Booking project={dialog.project} close={close} openPass={openPass} liveArtists={liveChannels?.artists}/>
+      )}
       {dialog?.type === 'pass' && (
         <Suspense fallback={null}>
           <SessionPass token={dialog.token} close={close} />

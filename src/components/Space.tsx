@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { PointerEvent } from 'react'
 import { features, location, studio } from '../data/studio'
+import type { PublicAvailability } from '../lib/supabase'
 import { Arrow, Star } from './Marks'
 
 /** Gravura em perspectiva viva com 3 planos focais. */
@@ -82,12 +83,24 @@ function resetPortal(e: PointerEvent<HTMLElement>) {
   e.currentTarget.style.setProperty('--portal-y', '0')
 }
 
-export function Space({ book }: { book: () => void }) {
+export function Space({
+  book,
+  liveStudio,
+}: {
+  book: () => void
+  liveStudio?: PublicAvailability['studio'] | null
+}) {
   const { lat, lng } = location.coordinates
-  const query = lat !== null && lng !== null ? `${lat},${lng}` : location.address
+  const address = liveStudio?.address || location.address
+  const query = lat !== null && lng !== null ? `${lat},${lng}` : address
   const active = features.enableLocationAnd3DTour && !!query
-  const maps = location.googleMapsUrl ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query ?? '')}`
-  const rating = location.rating
+  const maps = liveStudio?.maps_url || location.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query ?? '')}`
+  const rating = liveStudio?.google_rating
+    ? {
+        score: Number(liveStudio.google_rating).toFixed(1).replace('.', ','),
+        count: liveStudio.google_reviews_count,
+      }
+    : location.rating
   return (
     <section id="estudio" className="space frame" aria-labelledby="space-heading">
       <div className="section-line">
@@ -110,13 +123,13 @@ export function Space({ book }: { book: () => void }) {
               <Arrow size={14}/>
             </a>
           )}
-          <p className="body-copy">{active ? location.address ?? 'Atendimento com hora marcada.' : studio.space.detail}</p>
-          {location.address && (
-            <p className="studio-address index">{location.address}</p>
+          <p className="body-copy">{active ? address ?? 'Atendimento com hora marcada.' : studio.space.detail}</p>
+          {address && (
+            <p className="studio-address index">{address}</p>
           )}
           <div className="space-actions flex flex-wrap items-center gap-7">
             <button className="text-link" onClick={book}>Agendar uma sessão <Arrow size={17}/></button>
-            {location.googleMapsUrl && (
+            {(liveStudio?.maps_url || location.googleMapsUrl) && (
               <a
                 href={maps}
                 target="_blank"

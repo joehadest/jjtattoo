@@ -125,6 +125,7 @@ export type PublicAvailability = {
   artists: Array<{
     id: ArtistId
     name: string
+    whatsapp?: string
     instagram: string
     has_whatsapp: boolean
     free_slots: number
@@ -176,6 +177,26 @@ export type BookingPassData = {
     google_reviews_count: number
     prep_instructions: string
     aftercare_instructions: string
+  }
+}
+
+export type PublicChannels = {
+  studio: PublicAvailability['studio'] | null
+  artists: PublicAvailability['artists']
+}
+
+export async function fetchPublicChannels(): Promise<PublicChannels | null> {
+  try {
+    const { data, error } = await getSupabase()
+      .rpc('get_public_channels')
+      .abortSignal(AbortSignal.timeout(8000))
+    if (error || !Array.isArray(data?.artists)) return null
+    return {
+      studio: data.studio ?? null,
+      artists: data.artists,
+    }
+  } catch {
+    return null
   }
 }
 

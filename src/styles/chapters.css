@@ -88,6 +88,32 @@
 .styles li { color: #b7afa4; font: 400 clamp(10px,.8vw,13px)/1.5 var(--mono); text-transform: uppercase; letter-spacing: .07em; }
 .styles li:not(:last-child)::after { content: '/'; padding-left: 14px; color: var(--accent-steel); }
 .artist .body-copy { max-width: 23em; margin: clamp(24px,3vw,54px) 0 clamp(22px,2.35vw,40px); }
+.artist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 28px;
+}
+.artist-book {
+  min-height: 48px;
+  padding: 0 21px;
+  gap: 18px;
+  font-size: 13px;
+}
+.artist-direct {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  margin-top: 18px;
+}
+.artist-direct a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted-dark);
+  transition: color .3s;
+}
+.artist-direct a:hover { color: var(--text-on-dark); }
 .artist .text-link { gap: 22px; }
 .artist .text-link .arrow { color: #ed5747; }
 .artist .text-link:hover .arrow { transform: translateY(3px); }

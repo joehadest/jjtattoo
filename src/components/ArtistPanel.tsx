@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { ArtistId } from '../data/studio'
+import {
+  disableCurrentDevicePush,
+  enableDevicePush,
+  getActiveBrowserSubscription,
+  isIOSOutsidePWA,
+  isPushSupported,
+  triggerTestPush,
+  triggerTransferPush,
+} from '../lib/push'
+import type { PushSubscriptionRow } from '../lib/push'
+import { playBookingBell } from '../lib/sound'
 import {
   buildWhatsAppLink,
   cleanWhatsAppDigits,
@@ -124,6 +135,7 @@ function AppointmentCard({
     setSaving(true)
     setFeedback('')
     const nextStatus = overrideStatus ?? status
+    const transferred = assigned !== item.assigned_artist_id
     const sb = getSupabase()
     const { error } = await sb
       .from('appointments')
@@ -146,7 +158,12 @@ function AppointmentCard({
       return
     }
     if (overrideStatus) setStatus(overrideStatus)
-    setFeedback('Salvo ✓')
+    if (transferred) {
+      void triggerTransferPush(item.id)
+      setFeedback('Salvo e notificado ✓')
+    } else {
+      setFeedback('Salvo ✓')
+    }
     onSaved()
     window.setTimeout(() => setFeedback(''), 2200)
   }
@@ -387,15 +404,36 @@ export default function ArtistPanel({ close }: { close: () => void }) {
 
   const [myArtistId, setMyArtistId] = useState<ArtistId>('jhonatas')
   const [tab, setTab] = useState<'bookings' | 'schedule' | 'profile' | 'studio'>('bookings')
-  const [scope, setScope] = useState<'mine' | 'all'>('all')
+  const [scope, setScope] = useState<'mine' | 'all'>(() => {
+    if (typeof window === 'undefined') return 'mine'
+    return new URLSearchParams(window.location.search).get('pedido') ? 'all' : 'mine'
+  })
   const [statusFilter, setStatusFilter] = useState<'todos' | BookingStatus>('todos')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => {
+    if (typeof window === 'undefined') return ''
+    return new URLSearchParams(window.location.search).get('pedido') ?? ''
+  })
 
   const [artistsList, setArtistsList] = useState<ArtistProfileRow[]>([])
   const [settings, setSettings] = useState<StudioSettingsRow | null>(null)
   const [appointments, setAppointments] = useState<AppointmentRow[]>([])
   const [blocks, setBlocks] = useState<ScheduleBlockRow[]>([])
+  const [pushSubs, setPushSubs] = useState<PushSubscriptionRow[]>([])
+  const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null)
+  const [notifyAllStudio, setNotifyAllStudio] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushFeedback, setPushFeedback] = useState('')
+  const [pushError, setPushError] = useState('')
+  const [liveAlert, setLiveAlert] = useState<{
+    code: string
+    client: string
+    artist: string
+    date: string
+    hour: number
+  } | null>(null)
   const [dataLoaded, setDataLoaded] = useState(false)
+  const realtimePrefsRef = useRef({ myArtistId: 'jhonatas' as ArtistId, notifyAllStudio: false })
+  realtimePrefsRef.current = { myArtistId, notifyAllStudio }
 
   // Agenda diária & formulários manuais
   const [agendaDate, setAgendaDate] = useState(todayISO)
@@ -434,12 +472,14 @@ export default function ArtistPanel({ close }: { close: () => void }) {
 
   const loadStudioData = useCallback(async () => {
     const sb = getSupabase()
-    const [claimed, artRes, setRes, appRes, blkRes] = await Promise.all([
+    const [claimed, artRes, setRes, appRes, blkRes, pushRes, activeSub] = await Promise.all([
       sb.rpc('claim_artist_profile'),
       sb.from('artists').select('*').order('id'),
       sb.from('studio_settings').select('*').eq('id', 1).maybeSingle(),
       sb.from('appointments').select('*').order('appointment_date', { ascending: true }).order('start_hour', { ascending: true }),
       sb.from('schedule_blocks').select('*').gte('block_date', todayISO()).order('block_date', { ascending: true }),
+      sb.from('push_subscriptions').select('*').order('created_at', { ascending: false }),
+      getActiveBrowserSubscription(),
     ])
 
     const rows = (artRes.data as ArtistProfileRow[] | null) ?? []
@@ -456,8 +496,26 @@ export default function ArtistPanel({ close }: { close: () => void }) {
     if (setRes.data) setSettings(setRes.data as StudioSettingsRow)
     setAppointments((appRes.data as AppointmentRow[] | null) ?? [])
     setBlocks((blkRes.data as ScheduleBlockRow[] | null) ?? [])
+    const subs = (pushRes.data as PushSubscriptionRow[] | null) ?? []
+    setPushSubs(subs)
+    const endpoint = activeSub?.endpoint ?? null
+    setCurrentEndpoint(endpoint)
+    const currentRow = endpoint ? subs.find(s => s.endpoint === endpoint) : undefined
+    if (currentRow) {
+      setNotifyAllStudio(currentRow.notify_all_studio)
+    }
     setDataLoaded(true)
   }, [dataLoaded])
+
+  // Consome ?pedido= ao abrir o Painel vindo de uma notificação no celular
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('pedido')) {
+      url.searchParams.delete('pedido')
+      window.history.replaceState(null, '', url.pathname + url.search)
+    }
+  }, [])
 
   useEffect(() => {
     const sb = getSupabase()
@@ -475,13 +533,27 @@ export default function ArtistPanel({ close }: { close: () => void }) {
     return () => { sub.subscription.unsubscribe() }
   }, [loadStudioData])
 
-  // Realtime nos agendamentos
+  // Realtime nos agendamentos (com sino e banner ao vivo ao chegar pedido)
   useEffect(() => {
     if (!sessionEmail) return
     const sb = getSupabase()
     const channel = sb
       .channel('jj-panel-appointments')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, payload => {
+        if (payload.eventType === 'INSERT' && payload.new) {
+          const row = payload.new as Partial<AppointmentRow>
+          const { myArtistId: artistId, notifyAllStudio: allStudio } = realtimePrefsRef.current
+          if (row.assigned_artist_id === artistId || allStudio) {
+            playBookingBell()
+            setLiveAlert({
+              code: String(row.booking_code ?? ''),
+              client: String(row.client_name ?? 'Novo cliente'),
+              artist: row.assigned_artist_id === 'jeiel' ? 'Jeiel' : 'Jhonatas',
+              date: String(row.appointment_date ?? ''),
+              hour: Number(row.start_hour ?? 0),
+            })
+          }
+        }
         void loadStudioData()
       })
       .subscribe()
@@ -499,10 +571,10 @@ export default function ArtistPanel({ close }: { close: () => void }) {
   useEffect(() => {
     const prof = artistsMap[editingArtistId]
     if (!prof) return
-    setProfWhatsapp(prof.whatsapp)
-    setProfInstagram(prof.instagram)
-    setProfPix(prof.pix_key)
-    setProfActive(prof.active)
+    setProfWhatsapp(prof.whatsapp ?? '')
+    setProfInstagram(prof.instagram ?? '')
+    setProfPix(prof.pix_key ?? '')
+    setProfActive(prof.active ?? true)
     setProfHours(prof.working_hours ?? {})
   }, [editingArtistId, artistsMap])
 
@@ -543,11 +615,108 @@ export default function ArtistPanel({ close }: { close: () => void }) {
   }, [appointments, scope, myArtistId, statusFilter, search])
 
   const stats = useMemo(() => {
-    const pending = appointments.filter(a => a.status === 'pendente').length
-    const signal = appointments.filter(a => a.status === 'orcamento' || a.status === 'aguardando_sinal').length
-    const confirmed = appointments.filter(a => a.status === 'confirmado').length
+    const base = scope === 'mine'
+      ? appointments.filter(a => a.assigned_artist_id === myArtistId)
+      : appointments
+    const pending = base.filter(a => a.status === 'pendente').length
+    const signal = base.filter(a => a.status === 'orcamento' || a.status === 'aguardando_sinal').length
+    const confirmed = base.filter(a => a.status === 'confirmado').length
     return { pending, signal, confirmed }
-  }, [appointments])
+  }, [appointments, scope, myArtistId])
+
+  const myProfile = artistsMap[myArtistId]
+  const myPhoneDigits = cleanWhatsAppDigits(myProfile?.whatsapp ?? '')
+  const partnerId: ArtistId = myArtistId === 'jhonatas' ? 'jeiel' : 'jhonatas'
+  const partnerPhoneDigits = cleanWhatsAppDigits(artistsMap[partnerId]?.whatsapp ?? '')
+  const needsOwnWhatsApp =
+    artistsList.length > 1 && (myPhoneDigits.length < 12 || (myPhoneDigits === partnerPhoneDigits && myPhoneDigits.length >= 12))
+
+  const pushSupported = isPushSupported()
+  const iosOutsidePWA = isIOSOutsidePWA()
+  const currentDeviceSub = currentEndpoint ? pushSubs.find(s => s.endpoint === currentEndpoint) : undefined
+  const deviceActive = Boolean(currentDeviceSub)
+
+  const handleEnablePush = async () => {
+    setPushBusy(true)
+    setPushError('')
+    setPushFeedback('')
+    try {
+      const { endpoint } = await enableDevicePush(myArtistId, notifyAllStudio)
+      setCurrentEndpoint(endpoint)
+      setPushFeedback('Alertas ativados neste aparelho ✓')
+      await loadStudioData()
+    } catch (err) {
+      setPushError(err instanceof Error ? err.message : 'Não foi possível ativar as notificações.')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const handleDisablePush = async () => {
+    setPushBusy(true)
+    setPushError('')
+    setPushFeedback('')
+    try {
+      await disableCurrentDevicePush()
+      setCurrentEndpoint(null)
+      setPushFeedback('Alertas desativados neste aparelho.')
+      await loadStudioData()
+    } catch (err) {
+      setPushError(err instanceof Error ? err.message : 'Erro ao desativar notificações.')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const handleToggleNotifyAll = async (checked: boolean) => {
+    setNotifyAllStudio(checked)
+    setPushError('')
+    if (!currentDeviceSub) return
+    const { error } = await getSupabase()
+      .from('push_subscriptions')
+      .update({ notify_all_studio: checked })
+      .eq('id', currentDeviceSub.id)
+    if (error) {
+      setPushError('Erro ao salvar preferência: ' + error.message)
+      return
+    }
+    setPushFeedback(checked ? 'Avisos dos dois tatuadores ativados ✓' : 'Avisos apenas dos seus pedidos ✓')
+    await loadStudioData()
+  }
+
+  const handleTestPush = async () => {
+    setPushBusy(true)
+    setPushError('')
+    setPushFeedback('')
+    try {
+      const res = await triggerTestPush()
+      if (res.sent > 0) {
+        setPushFeedback(`Notificação de teste enviada para ${res.sent} aparelho(s) ✓`)
+      } else {
+        setPushError('Nenhum aparelho ativo respondeu. Reative os alertas neste celular.')
+      }
+    } catch (err) {
+      setPushError(err instanceof Error ? err.message : 'Falha ao enviar teste.')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const handleRemoveDevice = async (sub: PushSubscriptionRow) => {
+    setPushError('')
+    if (sub.endpoint === currentEndpoint) {
+      await handleDisablePush()
+      return
+    }
+    await getSupabase().from('push_subscriptions').delete().eq('id', sub.id)
+    setPushFeedback(`Aparelho "${sub.device_label}" removido.`)
+    await loadStudioData()
+  }
+
+  const jumpToAlertsSection = () => {
+    setTab('profile')
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }
 
   const createManualAppointment = async (e: FormEvent) => {
     e.preventDefault()
@@ -612,9 +781,9 @@ export default function ArtistPanel({ close }: { close: () => void }) {
     const { error } = await sb
       .from('artists')
       .update({
-        whatsapp: cleanWhatsAppDigits(profWhatsapp),
-        instagram: profInstagram.replace(/^@/, '').trim(),
-        pix_key: profPix.trim(),
+        whatsapp: cleanWhatsAppDigits(profWhatsapp ?? ''),
+        instagram: (profInstagram ?? '').replace(/^@/, '').trim(),
+        pix_key: (profPix ?? '').trim(),
         active: profActive,
         working_hours: profHours,
       })
@@ -705,13 +874,28 @@ export default function ArtistPanel({ close }: { close: () => void }) {
     <div className="artist-panel" role="region" aria-label="Painel dos tatuadores">
       <header className="panel-topbar">
         <div className="frame panel-topbar-inner">
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-5">
             <Wordmark href="/"/>
-            <span className="index panel-badge">Gestão do Estúdio</span>
+            <span className="index panel-badge hidden sm:inline-block">Gestão do Estúdio</span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+            {sessionEmail && dataLoaded && (
+              <button
+                type="button"
+                className="push-pill index"
+                data-active={deviceActive || pushSubs.length > 0}
+                onClick={jumpToAlertsSection}
+              >
+                <span className="push-dot" aria-hidden="true" />
+                {deviceActive
+                  ? 'Alertas ativos'
+                  : pushSubs.length > 0
+                    ? `Alertas (${pushSubs.length})`
+                    : 'Ativar alertas'}
+              </button>
+            )}
             {sessionEmail && (
-              <span className="index hidden sm:inline">
+              <span className="index hidden md:inline">
                 {artistsMap[myArtistId]?.name ?? sessionEmail}
               </span>
             )}
@@ -790,17 +974,67 @@ export default function ArtistPanel({ close }: { close: () => void }) {
           </div>
         ) : (
           <>
+            {liveAlert && (
+              <div className="live-toast" role="status" aria-live="polite">
+                <div>
+                  <span className="index">Novo pedido recebido agora</span>
+                  <p>
+                    <strong>{liveAlert.client}</strong> ({liveAlert.code}) · {liveAlert.artist}
+                    {liveAlert.date ? ` · ${formatDateShortBR(liveAlert.date).full} às ${formatHour(liveAlert.hour)}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    className="map-pill index"
+                    onClick={() => {
+                      setTab('bookings')
+                      setScope('all')
+                      setStatusFilter('todos')
+                      setSearch(liveAlert.code)
+                      setLiveAlert(null)
+                    }}
+                  >
+                    Abrir pedido →
+                  </button>
+                  <button type="button" className="text-link index" onClick={() => setLiveAlert(null)}>
+                    Dispensar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {needsOwnWhatsApp && (
+              <div className="panel-alert" role="status">
+                <div>
+                  <span className="index">Atenção · WhatsApp individual</span>
+                  <p>
+                    {myPhoneDigits.length < 12
+                      ? `${myProfile?.name ?? 'Seu perfil'} ainda está sem WhatsApp individual cadastrado para receber os redirecionamentos do site.`
+                      : 'Seu número de WhatsApp está igual ao do outro tatuador. Defina seu número próprio para separar os atendimentos.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="map-pill index"
+                  onClick={() => { setEditingArtistId(myArtistId); setTab('profile') }}
+                >
+                  Configurar meu WhatsApp →
+                </button>
+              </div>
+            )}
+
             <div className="panel-stats">
               <div className="stat-card">
-                <span className="index">Novos pedidos</span>
+                <span className="index">{scope === 'mine' ? 'Meus novos pedidos' : 'Novos pedidos (estúdio)'}</span>
                 <strong>{stats.pending}</strong>
               </div>
               <div className="stat-card">
-                <span className="index">Orçamento / Sinal</span>
+                <span className="index">{scope === 'mine' ? 'Meu orçamento / sinal' : 'Orçamento / sinal'}</span>
                 <strong>{stats.signal}</strong>
               </div>
               <div className="stat-card">
-                <span className="index">Sessões confirmadas</span>
+                <span className="index">{scope === 'mine' ? 'Minhas confirmadas' : 'Sessões confirmadas'}</span>
                 <strong>{stats.confirmed}</strong>
               </div>
             </div>
@@ -813,7 +1047,7 @@ export default function ArtistPanel({ close }: { close: () => void }) {
                 02 · Agenda, Manual &amp; Folgas
               </button>
               <button type="button" aria-pressed={tab === 'profile'} onClick={() => setTab('profile')}>
-                03 · Meus Horários &amp; Pix
+                03 · Horários, Pix &amp; Alertas
               </button>
               <button type="button" aria-pressed={tab === 'studio'} onClick={() => setTab('studio')}>
                 04 · Estúdio &amp; Mensagens
@@ -869,11 +1103,7 @@ export default function ArtistPanel({ close }: { close: () => void }) {
                   <div className="panel-empty">
                     <p className="body-copy">Nenhum agendamento neste filtro.</p>
                   </div>
-                ) : !dataLoaded ? (
-          <div className="panel-login-box">
-            <p className="index">Sincronizando agenda do estúdio…</p>
-          </div>
-        ) : (
+                ) : (
                   <div className="panel-list">
                     {filteredAppointments.map(item => (
                       <AppointmentCard
@@ -1048,6 +1278,116 @@ export default function ArtistPanel({ close }: { close: () => void }) {
 
             {tab === 'profile' && (
               <section className="panel-section grid gap-6">
+                <div id="alertas-celular" className="panel-box push-card">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="eyebrow flex items-center">
+                      <Star size={16}/>Notificações no Celular (Android &amp; iPhone)
+                    </span>
+                    <span className="push-status index" data-active={deviceActive || pushSubs.length > 0}>
+                      <span className="push-dot" aria-hidden="true" />
+                      {deviceActive
+                        ? 'Ativo neste aparelho'
+                        : pushSubs.length > 0
+                          ? `${pushSubs.length} aparelho(s) ativo(s)`
+                          : 'Desativado neste aparelho'}
+                    </span>
+                  </div>
+
+                  <p className="help mt-2">
+                    Receba um alerta com vibração na tela bloqueada do celular de{' '}
+                    <strong>{artistsMap[myArtistId]?.name ?? myArtistId}</strong> sempre que um cliente enviar um pedido ou quando uma sessão for transferida para você.
+                  </p>
+
+                  {iosOutsidePWA && (
+                    <div className="push-ios-tip mt-4" role="note">
+                      <span className="index block">Passo obrigatório no iPhone / iPad</span>
+                      <p>
+                        No Safari, toque em <strong>Compartilhar (↑)</strong> → <strong>Adicionar à Tela de Início</strong>. Depois abra o app <strong>JJ Tattoo</strong> pelo ícone da tela inicial e toque em <strong>Ativar alertas neste celular</strong>.
+                      </p>
+                    </div>
+                  )}
+
+                  {!pushSupported && !iosOutsidePWA && (
+                    <p className="booking-error mt-3" role="status">
+                      Este navegador não oferece suporte a notificações push em segundo plano. Abra o Painel no Chrome (Android) ou Safari instalado na Tela de Início (iPhone).
+                    </p>
+                  )}
+
+                  <div className="mt-4">
+                    <label className="panel-checkbox index">
+                      <input
+                        type="checkbox"
+                        checked={notifyAllStudio}
+                        onChange={e => void handleToggleNotifyAll(e.target.checked)}
+                      />
+                      <span>Receber também avisos dos pedidos do outro tatuador (Jhonatas + Jeiel)</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 mt-5">
+                    {!deviceActive ? (
+                      <button
+                        type="button"
+                        className="button primary panel-save-btn"
+                        disabled={pushBusy || (!pushSupported && !iosOutsidePWA)}
+                        onClick={() => void handleEnablePush()}
+                      >
+                        {pushBusy ? 'Ativando…' : 'Ativar alertas neste celular'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="panel-danger index"
+                        disabled={pushBusy}
+                        onClick={() => void handleDisablePush()}
+                      >
+                        Desativar neste aparelho
+                      </button>
+                    )}
+
+                    {(deviceActive || pushSubs.length > 0) && (
+                      <button
+                        type="button"
+                        className="map-pill index"
+                        disabled={pushBusy}
+                        onClick={() => void handleTestPush()}
+                      >
+                        {pushBusy ? 'Enviando…' : 'Enviar notificação de teste'}
+                      </button>
+                    )}
+
+                    {pushFeedback && <span className="index text-emerald-400">{pushFeedback}</span>}
+                  </div>
+
+                  {pushError && <p className="booking-error mt-3" role="alert">{pushError}</p>}
+
+                  {pushSubs.length > 0 && (
+                    <div className="mt-5">
+                      <span className="index block mb-2">Aparelhos conectados à conta de {artistsMap[myArtistId]?.name}</span>
+                      <ul className="device-list">
+                        {pushSubs.map(sub => (
+                          <li key={sub.id} className="index">
+                            <span>
+                              {sub.device_label}
+                              {sub.endpoint === currentEndpoint ? ' · Este aparelho' : ''}
+                              {' · '}
+                              {sub.notify_all_studio ? 'Estúdio completo' : 'Só meus pedidos'}
+                            </span>
+                            <button
+                              type="button"
+                              className="panel-danger"
+                              disabled={pushBusy}
+                              onClick={() => void handleRemoveDevice(sub)}
+                            >
+                              Remover
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
                 <form className="panel-box" onSubmit={saveArtistProfile}>
                   <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                     <span className="eyebrow flex items-center"><Star size={16}/>WhatsApp, Pix &amp; Expediente de Hora em Hora</span>
@@ -1071,7 +1411,7 @@ export default function ArtistPanel({ close }: { close: () => void }) {
                       <label className="index block">WhatsApp deste tatuador (com DDD)</label>
                       <input
                         type="tel"
-                        placeholder="5584999540402"
+                        placeholder="(84) 99999-9999"
                         value={profWhatsapp}
                         onChange={e => setProfWhatsapp(e.target.value)}
                       />
@@ -1080,7 +1420,7 @@ export default function ArtistPanel({ close }: { close: () => void }) {
                       <label className="index block">Instagram (usuário)</label>
                       <input
                         type="text"
-                        placeholder="jeieltattoo"
+                        placeholder="usuario_sem_arroba"
                         value={profInstagram}
                         onChange={e => setProfInstagram(e.target.value)}
                       />
@@ -1105,6 +1445,35 @@ export default function ArtistPanel({ close }: { close: () => void }) {
                       </label>
                     </div>
                   </div>
+                  <p className="help mt-3">
+                    Ao salvar, o WhatsApp e o Instagram de {artistsMap[editingArtistId]?.name ?? editingArtistId} atualizam automaticamente nos botões da seção Artistas, do Rodapé e do Agendamento.
+                    {cleanWhatsAppDigits(profWhatsapp).length >= 12 && (
+                      <>
+                        {' '}
+                        <a
+                          href={`https://wa.me/${cleanWhatsAppDigits(profWhatsapp)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline text-[#f3efe8]"
+                        >
+                          Testar WhatsApp ↗
+                        </a>
+                      </>
+                    )}
+                    {(profInstagram ?? '').replace(/^@/, '').trim() && (
+                      <>
+                        {' · '}
+                        <a
+                          href={`https://www.instagram.com/${encodeURIComponent((profInstagram ?? '').replace(/^@/, '').trim())}/`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline text-[#f3efe8]"
+                        >
+                          Testar Instagram ↗
+                        </a>
+                      </>
+                    )}
+                  </p>
 
                   <div className="hours-table mt-6">
                     <span className="index block mb-3">Grade semanal de atendimento (hora em hora)</span>
