@@ -481,9 +481,10 @@ async function bookingJourney(page: Page, email: string, password: string, simul
   const card = page.locator('.panel-card', {hasText: code})
   await expect(card).toBeVisible({timeout: 12000})
   await noOverflow(page)
-  await card.locator('select').first().selectOption('confirmado')
-  await card.getByRole('button', {name: 'Salvar alterações'}).click()
-  await expect(card).toContainText('Salvo ✓', {timeout: 10000})
+  await card.getByRole('button').click()
+  await dialog.getByRole('combobox', {name: 'Status', exact: true}).selectOption('confirmado')
+  await dialog.getByRole('button', {name: 'Salvar alterações'}).click()
+  await expect(dialog).toContainText('Alterações salvas.', {timeout: 10000})
   if (simulated) {
     await page.goto('/?sessao=qa-pass')
     await expect(dialog).toContainText('Sessão confirmada')
@@ -496,11 +497,11 @@ async function bookingJourney(page: Page, email: string, password: string, simul
     await expect(page.locator('#alertas-celular')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ativar alertas neste celular' })).toBeVisible()
     await noOverflow(page)
-    await page.getByRole('button', { name: /01 · Pedidos/ }).click()
-    await card.getByRole('button',{name:'Manipular'}).click()
+    await page.getByRole('navigation', { name: 'Seções do painel' }).getByRole('button', { name:'Pedidos' }).click()
+    await card.getByRole('button').click()
   }
 
   page.once('dialog', d => d.accept())
-  await card.getByRole('button', {name: 'Excluir'}).click()
+  await dialog.getByRole('button', {name: 'Excluir'}).click()
   await expect(card).toHaveCount(0, {timeout: 10000})
 }

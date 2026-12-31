@@ -5,7 +5,6 @@ import './styles/base.css'
 import './styles/cover.css'
 import './styles/chapters.css'
 import './styles/dialogs.css'
-import './styles/panel.css'
 import { App } from './App'
 
 const root = document.getElementById('root')!
