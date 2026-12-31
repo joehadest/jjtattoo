@@ -1,8 +1,8 @@
 # JJ Tattoo
 
-Landing page de Jhonatas e Jeiel em React, TypeScript, Vite e Tailwind CSS. A capa usa React Three Fiber e uma escultura feita no Blender. GSAP, ScrollTrigger e Lenis coordenam o movimento.
+Site e painel dos tatuadores Jhonatas e Jeiel em React, TypeScript, Vite, Tailwind CSS e Supabase. A capa usa React Three Fiber e uma escultura feita no Blender; GSAP, ScrollTrigger e Lenis coordenam o movimento; o painel gerencia pedidos, agenda e formulários responsivos.
 
-[Prévia desktop](docs/desktop.webp) · [Prévia celular](docs/mobile.webp) · [Inventário fotográfico](docs/fotografia.md) · [Continuar no Antigravity](CONTINUAR-NO-ANTIGRAVITY.md)
+[Site em produção](https://jjtattoo.webpulseservicos.com/) · [Prévia desktop](docs/desktop.webp) · [Prévia celular](docs/mobile.webp) · [Inventário fotográfico](docs/fotografia.md)
 
 ## Execução local
 
@@ -14,6 +14,10 @@ npm run dev
 ```
 
 Abra o endereço indicado pelo Vite, em geral [localhost:5173](http://localhost:5173/). Se as dependências já estiverem instaladas, basta executar `npm run dev`.
+
+### Variáveis de ambiente
+
+Para conectar o painel dos tatuadores e os formulários ao Supabase, copie `.env.example` para `.env.local` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY`.
 
 ## O que editar antes de publicar
 
@@ -44,7 +48,7 @@ npm run preview
 
 O build verifica os tipos, pré-renderiza a página e grava a versão estática em `dist/`. Só essa pasta deve ser publicada. Os originais de `public/tatuadores/`, `public/tatuagens jeiel/` e `public/tatuagens jhonatas/` ficam de fora. O Playwright usa Chrome e precisa da porta 4173 livre para sua própria prévia. Rode o último comando depois que os testes terminarem.
 
-O conjunto de testes cobre a capa interativa, a troca 01 Jhonatas / 02 Jeiel e suas alternativas, navegação, filtros, HD, zoom, gestos, teclado, formulário e acessibilidade em 1440 × 900 e 390 × 844. Veja [tests/studio.spec.ts](tests/studio.spec.ts).
+O conjunto de testes cobre a capa interativa, a troca 01 Jhonatas / 02 Jeiel e suas alternativas, navegação, filtros, HD, zoom, gestos, teclado, formulário, painel dos tatuadores e acessibilidade (`@axe-core/playwright`) em 1440 × 900 e 390 × 844. Veja [tests/studio.spec.ts](tests/studio.spec.ts) e [tests/panel.spec.ts](tests/panel.spec.ts).
 
 ## Regenerar imagens e modelos
 
